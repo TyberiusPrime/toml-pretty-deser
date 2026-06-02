@@ -241,7 +241,7 @@ impl<'a> TomlHelper<'a> {
             && result
                 .value
                 .as_ref()
-                .map_or(false, |v| v.iter().any(|e| !e.is_ok()))
+                .is_some_and(|v| v.iter().any(|e| !e.is_ok()))
         {
             TomlValue::new_nested(result.value, result.span)
         } else {
@@ -271,7 +271,7 @@ impl<'a> TomlHelper<'a> {
             && result
                 .value
                 .as_ref()
-                .map_or(false, |m| m.map.values().any(|e| !e.is_ok()))
+                .is_some_and(|m| m.map.values().any(|e| !e.is_ok()))
         {
             TomlValue::new_nested(result.value, result.span)
         } else {
