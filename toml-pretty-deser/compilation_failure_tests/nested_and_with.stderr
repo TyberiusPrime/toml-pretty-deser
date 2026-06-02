@@ -4,7 +4,7 @@ error: field cannot have both #[tpd(nested)] and #[tpd(with = "...")]
 7 |     nested: Inner,
   |             ^^^^^
 
-error[E0412]: cannot find type `PartialNestedAndAdapt` in this scope
+error[E0425]: cannot find type `PartialNestedAndAdapt` in this scope
   --> compilation_failure_tests/nested_and_with.rs:16:28
    |
 16 | impl VerifyIn<TPDRoot> for PartialNestedAndAdapt {}

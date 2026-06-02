@@ -233,8 +233,20 @@ impl<'a> TomlHelper<'a> {
         Vec<TomlValue<S>>: Visitor + std::fmt::Debug,
         F: Fn(TomlValue<S>) -> TomlValue<T>,
     {
-        self.get_with_aliases::<Vec<TomlValue<S>>>(query_key, aliases)
-            .map(|v| v.into_iter().map(f).collect())
+        let result = self
+            .get_with_aliases::<Vec<TomlValue<S>>>(query_key, aliases)
+            .map(|v| v.into_iter().map(f).collect::<Vec<TomlValue<T>>>());
+        // Propagate inner element failures: outer stays Ok only if every element is ok.
+        if result.is_ok()
+            && result
+                .value
+                .as_ref()
+                .map_or(false, |v| v.iter().any(|e| !e.is_ok()))
+        {
+            TomlValue::new_nested(result.value, result.span)
+        } else {
+            result
+        }
     }
 
     /// Like `get_with_aliases`, but applies `f` to each value of an `IndexMap` field.
@@ -251,8 +263,20 @@ impl<'a> TomlHelper<'a> {
         K: std::hash::Hash + Eq,
         F: Fn(TomlValue<S>) -> TomlValue<T>,
     {
-        self.get_with_aliases::<MapAndKeys<K, S>>(query_key, aliases)
-            .map(|m| m.map_values(f))
+        let result = self
+            .get_with_aliases::<MapAndKeys<K, S>>(query_key, aliases)
+            .map(|m| m.map_values(f));
+        // Propagate inner value failures: outer stays Ok only if every map value is ok.
+        if result.is_ok()
+            && result
+                .value
+                .as_ref()
+                .map_or(false, |m| m.map.values().any(|e| !e.is_ok()))
+        {
+            TomlValue::new_nested(result.value, result.span)
+        } else {
+            result
+        }
     }
 
     fn span_from_key(&self, key: &str) -> Range<usize> {

@@ -907,11 +907,49 @@ fn derive_struct(input: &DeriveInput, attr_ts: TokenStream2) -> syn::Result<Toke
         .filter(|f| !f.attrs.skip)
         .map(|f| {
             let ident = &f.ident;
-            // `with` fields hold an already-adapted leaf: use the no-Visitor-bound variant
-            if f.attrs.with_fn.is_some() {
-                quote! { self.#ident.register_error_leaf(col); }
+            if f.attrs.with_fn.is_none() {
+                return quote! { self.#ident.register_error(col); };
+            }
+            // `with` fields: inner elements are TomlValue<T> where T: !Visitor, so we
+            // can't call register_error (needs Visitor bound). Instead call
+            // register_error_leaf on the outer, then iterate inner elements manually.
+            // The outer is Nested when any inner element failed (set by get_vec/map_with_adapter),
+            // so register_error_leaf on the outer is a no-op in that case — which is correct
+            // because the real errors live on the individual inner elements.
+            let is_option_vec = matches!(&f.kind, TypeKind::Optional(inner) if matches!(inner.as_ref(), TypeKind::Vector(_)));
+            let is_option_map = matches!(&f.kind, TypeKind::Optional(inner) if matches!(inner.as_ref(), TypeKind::Map(_, _)));
+            let is_vec = matches!(&f.kind, TypeKind::Vector(_));
+            let is_map = matches!(&f.kind, TypeKind::Map(_, _));
+            if is_vec {
+                quote! {
+                    self.#ident.register_error_leaf(col);
+                    if let Some(ref __tpd_v) = self.#ident.value {
+                        for __tpd_e in __tpd_v { __tpd_e.register_error_leaf(col); }
+                    }
+                }
+            } else if is_option_vec {
+                quote! {
+                    self.#ident.register_error_leaf(col);
+                    if let Some(Some(ref __tpd_v)) = self.#ident.value {
+                        for __tpd_e in __tpd_v { __tpd_e.register_error_leaf(col); }
+                    }
+                }
+            } else if is_map {
+                quote! {
+                    self.#ident.register_error_leaf(col);
+                    if let Some(ref __tpd_m) = self.#ident.value {
+                        for __tpd_e in __tpd_m.map.values() { __tpd_e.register_error_leaf(col); }
+                    }
+                }
+            } else if is_option_map {
+                quote! {
+                    self.#ident.register_error_leaf(col);
+                    if let Some(Some(ref __tpd_m)) = self.#ident.value {
+                        for __tpd_e in __tpd_m.map.values() { __tpd_e.register_error_leaf(col); }
+                    }
+                }
             } else {
-                quote! { self.#ident.register_error(col); }
+                quote! { self.#ident.register_error_leaf(col); }
             }
         })
         .collect();
@@ -932,21 +970,25 @@ fn derive_struct(input: &DeriveInput, attr_ts: TokenStream2) -> syn::Result<Toke
                 quote! { #ident: self.#ident.value.expect("into concrete when can_concrete returned false").into_concrete() }
             } else if f.attrs.with_fn.is_some() && matches!(&f.kind, TypeKind::Optional(inner) if matches!(inner.as_ref(), TypeKind::Vector(_))) {
                 // with + Option<Vec>: unwrap option, then collect each adapted element.
+                let msg = format!("field `{ident}` (with+Option<Vec>): inner value missing after with adapter");
                 quote! { #ident: self.#ident.value.expect("into concrete when can_concrete returned false")
-                    .map(|vec| vec.into_iter().map(|v| v.value.expect("inner value missing after with adapter")).collect()) }
+                    .map(|vec| vec.into_iter().map(|v| v.value.expect(#msg)).collect()) }
             } else if f.attrs.with_fn.is_some() && matches!(&f.kind, TypeKind::Optional(inner) if matches!(inner.as_ref(), TypeKind::Map(_, _))) {
                 // with + Option<IndexMap>: unwrap option, then collect each adapted value.
+                let msg = format!("field `{ident}` (with+Option<Map>): inner value missing after with adapter");
                 quote! { #ident: self.#ident.value.expect("into concrete when can_concrete returned false")
-                    .map(|m| m.map.into_iter().map(|(k, v)| (k, v.value.expect("inner value missing after with adapter"))).collect()) }
+                    .map(|m| m.map.into_iter().map(|(k, v)| (k, v.value.expect(#msg))).collect()) }
             } else if f.attrs.with_fn.is_some() && matches!(&f.kind, TypeKind::Vector(_)) {
                 // with + Vec: inner values are already the concrete type (adapter produced them),
                 // so just unwrap each TomlValue without calling into_concrete (which requires Visitor).
+                let msg = format!("field `{ident}` (with+Vec): inner value missing after with adapter");
                 quote! { #ident: self.#ident.value.expect("into concrete when can_concrete returned false")
-                    .into_iter().map(|v| v.value.expect("inner value missing after with adapter")).collect() }
+                    .into_iter().map(|v| v.value.expect(#msg)).collect() }
             } else if f.attrs.with_fn.is_some() && matches!(&f.kind, TypeKind::Map(_, _)) {
                 // with + Map: inner values are already the concrete type, just unwrap.
+                let msg = format!("field `{ident}` (with+Map): inner value missing after with adapter");
                 quote! { #ident: self.#ident.value.expect("into concrete when can_concrete returned false")
-                    .map.into_iter().map(|(k, v)| (k, v.value.expect("inner value missing after with adapter"))).collect() }
+                    .map.into_iter().map(|(k, v)| (k, v.value.expect(#msg))).collect() }
             } else if needs_into_concrete(&f.kind, f.attrs.has_partial()) {
                 quote! { #ident: self.#ident.value.expect("into concrete when can_concrete returned false").into_concrete() }
             } else {
