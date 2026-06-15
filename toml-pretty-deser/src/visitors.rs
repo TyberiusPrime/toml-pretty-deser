@@ -1,3 +1,5 @@
+use std::num::NonZero;
+
 use indexmap::IndexMap;
 
 use crate::{
@@ -96,6 +98,77 @@ impl_visitor_for_int!(u32);
 impl_visitor_for_int!(u64);
 //impl_visitor_for_int!(u128); toml is i64 anyway
 impl_visitor_for_int!(usize);
+
+macro_rules! impl_visitor_for_nonzero_int {
+    ($ty:ty) => {
+        impl_visitor!(NonZero<$ty>, |helper| {
+            #[allow(clippy::cast_lossless)]
+            match helper.item.as_integer() {
+                Some(v) => match TryInto::<$ty>::try_into(v) {
+                    Ok(inner) => match NonZero::<$ty>::new(inner) {
+                        Some(nz) => $crate::TomlValue::new_ok(nz, helper.span()),
+                        None => $crate::TomlValue::new_validation_failed(
+                            helper.span(),
+                            concat!("integer (NonZero<", stringify!($ty), ">), must not be zero")
+                                .to_string(),
+                            Some("Use a non-zero value.".to_string()),
+                        ),
+                    },
+                    Err(_) => {
+                        if v < 0 {
+                            $crate::TomlValue::new_validation_failed(
+                                helper.span(),
+                                concat!(
+                                    "integer (NonZero<",
+                                    stringify!($ty),
+                                    ">), must be positive"
+                                )
+                                .to_string(),
+                                Some(format!(
+                                    "Use a number between {} and {} inclusive.",
+                                    <$ty>::MIN,
+                                    (<$ty>::MAX as u128).min(i64::MAX as u128)
+                                )),
+                            )
+                        } else {
+                            $crate::TomlValue::new_validation_failed(
+                                helper.span(),
+                                concat!(
+                                    "integer (NonZero<",
+                                    stringify!($ty),
+                                    ">), range exceeded"
+                                )
+                                .to_string(),
+                                Some(format!(
+                                    "Use a number between {} and {} inclusive.",
+                                    <$ty>::MIN,
+                                    (<$ty>::MAX as u128).min(i64::MAX as u128)
+                                )),
+                            )
+                        }
+                    }
+                },
+                None => $crate::TomlValue::new_wrong_type(
+                    &helper.item,
+                    helper.span(),
+                    concat!("NonZero<", stringify!($ty), ">"),
+                ),
+            }
+        });
+    };
+}
+
+// Invocations for all NonZero integer types (matching the plain integer impls above)
+impl_visitor_for_nonzero_int!(i8);
+impl_visitor_for_nonzero_int!(i16);
+impl_visitor_for_nonzero_int!(i32);
+impl_visitor_for_nonzero_int!(i64);
+impl_visitor_for_nonzero_int!(isize);
+impl_visitor_for_nonzero_int!(u8);
+impl_visitor_for_nonzero_int!(u16);
+impl_visitor_for_nonzero_int!(u32);
+impl_visitor_for_nonzero_int!(u64);
+impl_visitor_for_nonzero_int!(usize);
 
 impl_visitor!(bool, |helper| {
     match helper.item.as_bool() {

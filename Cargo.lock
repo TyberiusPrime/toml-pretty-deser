@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "toml-pretty-deser"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "codesnake",
  "indexmap",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "toml-pretty-deser-macros"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "proc-macro2",
  "quote",
