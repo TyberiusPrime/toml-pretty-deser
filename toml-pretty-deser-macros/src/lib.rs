@@ -1057,8 +1057,60 @@ fn derive_struct(input: &DeriveInput, attr_ts: TokenStream2) -> syn::Result<Toke
         quote! {}
     };
 
+    // --- tpd_aliases introspection: (canonical field name, &[aliases]) ---
+    let alias_entries: Vec<TokenStream2> = field_infos
+        .iter()
+        .filter(|f| !f.attrs.skip && !f.attrs.absorb_remaining && !f.attrs.aliases.is_empty())
+        .map(|f| {
+            let name_str = f.ident.to_string();
+            let aliases = &f.attrs.aliases;
+            quote! { (#name_str, &[#(#aliases),*]) }
+        })
+        .collect();
+
+    // --- TpdAliasTree recursion ---
+    // Recurse into every field's type so string-valued enums nested inside a
+    // struct (e.g. an `anchor: RegionAnchor` field) are reached. Each field type
+    // must implement TpdAliasTree: `#[tpd]` types get it via the derive; scalar
+    // leaf types use a no-op impl (see the `tpd_alias_leaf!` macro). `with`-fn
+    // fields are custom-parsed leaves and are skipped.
+    let name_str = name.to_string();
+    let recurse_fields: Vec<TokenStream2> = field_infos
+        .iter()
+        .filter(|f| !f.attrs.skip && !is_unit_type(&f.kind) && f.attrs.with_fn.is_none())
+        .map(|f| {
+            let ty = &f.ty;
+            quote! { <#ty as toml_pretty_deser::TpdAliasTree>::tpd_collect_aliases(out, visited); }
+        })
+        .collect();
+
     Ok(quote! {
         #original_item
+
+        impl #name {
+            /// Introspection: each `#[tpd(alias = ...)]`-bearing field as
+            /// `(canonical_name, &[aliases])`. Fields without aliases are omitted.
+            #vis fn tpd_aliases() -> &'static [(&'static str, &'static [&'static str])] {
+                const ALIASES: &[(&'static str, &'static [&'static str])] = &[#(#alias_entries),*];
+                ALIASES
+            }
+        }
+
+        impl toml_pretty_deser::TpdAliasTree for #name {
+            fn tpd_collect_aliases(
+                out: &mut Vec<toml_pretty_deser::AliasGroup>,
+                visited: &mut std::collections::HashSet<&'static str>,
+            ) {
+                if !visited.insert(#name_str) {
+                    return;
+                }
+                let aliases = Self::tpd_aliases();
+                if !aliases.is_empty() {
+                    out.push((#name_str, aliases));
+                }
+                #(#recurse_fields)*
+            }
+        }
 
         #(#further_attrs)*
         #[derive(Default, Debug)]
@@ -1252,8 +1304,45 @@ fn derive_simple_enum(input: &DeriveInput) -> syn::Result<TokenStream2> {
         })
         .collect();
 
+    let vis = &input.vis;
+    let name_str = name.to_string();
+    let alias_entries: Vec<TokenStream2> = variant_infos
+        .iter()
+        .filter(|v| !v.attrs.skip && !v.attrs.aliases.is_empty())
+        .map(|v| {
+            let variant_str = v.ident.to_string();
+            let aliases = &v.attrs.aliases;
+            quote! { (#variant_str, &[#(#aliases),*]) }
+        })
+        .collect();
+
     Ok(quote! {
         #original_item
+
+        impl #name {
+            /// Introspection: each `#[tpd(alias = ...)]`-bearing variant as
+            /// `(canonical_name, &[aliases])`. Variants without aliases are omitted.
+            #vis fn tpd_aliases() -> &'static [(&'static str, &'static [&'static str])] {
+                const ALIASES: &[(&'static str, &'static [&'static str])] = &[#(#alias_entries),*];
+                ALIASES
+            }
+        }
+
+        impl toml_pretty_deser::TpdAliasTree for #name {
+            fn tpd_collect_aliases(
+                out: &mut Vec<toml_pretty_deser::AliasGroup>,
+                visited: &mut std::collections::HashSet<&'static str>,
+            ) {
+                // String-valued enum: a leaf in the type tree, no fields to recurse into.
+                if !visited.insert(#name_str) {
+                    return;
+                }
+                let aliases = Self::tpd_aliases();
+                if !aliases.is_empty() {
+                    out.push((#name_str, aliases));
+                }
+            }
+        }
 
         impl toml_pretty_deser::Visitor for #name {
             type Concrete = #name;
@@ -1339,6 +1428,25 @@ fn derive_tagged_enum(
             })
         })
         .collect::<syn::Result<Vec<_>>>()?;
+
+    let name_str = name.to_string();
+    let alias_entries: Vec<TokenStream2> = variant_infos
+        .iter()
+        .filter(|v| !v.attrs.aliases.is_empty())
+        .map(|v| {
+            let variant_str = v.ident.to_string();
+            let aliases = &v.attrs.aliases;
+            quote! { (#variant_str, &[#(#aliases),*]) }
+        })
+        .collect();
+
+    let recurse_variants: Vec<TokenStream2> = variant_infos
+        .iter()
+        .map(|v| {
+            let inner = &v.inner_type;
+            quote! { <#inner as toml_pretty_deser::TpdAliasTree>::tpd_collect_aliases(out, visited); }
+        })
+        .collect();
 
     {
         let alias_items: Vec<(syn::Ident, &[String])> = variant_infos
@@ -1599,6 +1707,31 @@ fn derive_tagged_enum(
                 match self {
                     #(#get_tag_arms,)*
                 }
+            }
+        }
+
+        impl #name {
+            /// Introspection: each `#[tpd(alias = ...)]`-bearing variant as
+            /// `(canonical_name, &[aliases])`. Variants without aliases are omitted.
+            #vis fn tpd_aliases() -> &'static [(&'static str, &'static [&'static str])] {
+                const ALIASES: &[(&'static str, &'static [&'static str])] = &[#(#alias_entries),*];
+                ALIASES
+            }
+        }
+
+        impl toml_pretty_deser::TpdAliasTree for #name {
+            fn tpd_collect_aliases(
+                out: &mut Vec<toml_pretty_deser::AliasGroup>,
+                visited: &mut std::collections::HashSet<&'static str>,
+            ) {
+                if !visited.insert(#name_str) {
+                    return;
+                }
+                let aliases = Self::tpd_aliases();
+                if !aliases.is_empty() {
+                    out.push((#name_str, aliases));
+                }
+                #(#recurse_variants)*
             }
         }
     })

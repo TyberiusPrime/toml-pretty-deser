@@ -7,6 +7,30 @@ use crate::{
     TomlValueState, ValidationFailure, VerifyIn, VerifyOptions, VerifyVisitor, Visitor,
 };
 
+/// Implement [`TpdAliasTree`] as a no-op for leaf types — those that carry no
+/// `#[tpd(alias = ...)]` declarations and have nothing to recurse into (custom
+/// scalars with hand-written visitors, foreign types, …). Needed for any such
+/// type that appears behind a `#[tpd(nested)]` field.
+#[macro_export]
+macro_rules! tpd_alias_leaf {
+    ($($t:ty),* $(,)?) => {
+        $(impl $crate::TpdAliasTree for $t {
+            fn tpd_collect_aliases(
+                _: &mut ::std::vec::Vec<$crate::AliasGroup>,
+                _: &mut ::std::collections::HashSet<&'static str>,
+            ) {}
+        })*
+    };
+}
+
+// tpd_alias_leaf!(
+//     bool, char, f32, f64, i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, String,
+//     std::path::PathBuf,
+//     std::num::NonZeroU8, std::num::NonZeroU16, std::num::NonZeroU32, std::num::NonZeroU64,
+//     std::num::NonZeroUsize, std::num::NonZeroI8, std::num::NonZeroI16, std::num::NonZeroI32,
+//     std::num::NonZeroI64, std::num::NonZeroIsize,
+// );
+
 #[macro_export]
 /// Create a visitor from your `fill_from_toml` implementation. The second argument is whether to
 /// also implement an empty `VerifyIn`, which is usually what we want for 'value types'
@@ -37,9 +61,12 @@ macro_rules! impl_visitor {
             }
         }
         impl<R> $crate::VerifyVisitor<R> for $ty {}
+
+        tpd_alias_leaf!($ty);
     };
 }
-
+///
+/// 
 macro_rules! impl_visitor_for_int {
     ($ty:ty) => {
         impl_visitor!($ty, |helper| {

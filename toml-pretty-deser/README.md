@@ -655,6 +655,13 @@ the Visitor trait is implemented by `#[tpd]` for the `PartialT`
 not the `T`
 
 
+### Introspection
+
+Downstreams on occasion want to know what names are available / what aliases are defined.
+These are availabel on individual PartialT using tpd_aliases().
+
+There's also a tree collector based on the `TpdAliasTree` trait.
+
 
 ## Changelog
 

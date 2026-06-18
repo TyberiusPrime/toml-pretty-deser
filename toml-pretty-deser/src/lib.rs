@@ -3,6 +3,7 @@
 pub mod prelude;
 
 mod adapt;
+mod alias_tree;
 mod case;
 mod collector;
 mod deser;
@@ -15,6 +16,7 @@ mod value;
 mod visitors;
 
 pub use adapt::{MustAdapt, MustAdaptHelper, MustAdaptNested};
+pub use alias_tree::{AliasEntries, AliasGroup, TpdAliasTree, collect_alias_tree};
 pub use case::{FieldMatchMode, format_quoted_list, suggest_alternatives};
 pub use collector::{TomlCollector, TomlSettings};
 pub use deser::deserialize_toml;
