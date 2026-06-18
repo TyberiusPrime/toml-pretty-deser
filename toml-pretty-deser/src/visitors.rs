@@ -65,8 +65,7 @@ macro_rules! impl_visitor {
         tpd_alias_leaf!($ty);
     };
 }
-///
-/// 
+
 macro_rules! impl_visitor_for_int {
     ($ty:ty) => {
         impl_visitor!($ty, |helper| {
